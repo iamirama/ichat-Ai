@@ -5,7 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useSyncExternalStore,
+  useState,
 } from "react";
 
 type Theme = "light" | "dark" | "system";
@@ -19,87 +19,52 @@ type ThemeContextValue = {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-const STORAGE_KEY = "theme";
-const THEME_EVENT = "theme-change";
-
-function subscribeTheme(cb: () => void) {
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === STORAGE_KEY || e.key === null) cb();
-  };
-  window.addEventListener("storage", onStorage);
-  window.addEventListener(THEME_EVENT, cb);
-  return () => {
-    window.removeEventListener("storage", onStorage);
-    window.removeEventListener(THEME_EVENT, cb);
-  };
-}
-
-function readStoredTheme(): Theme {
-  if (typeof window === "undefined") return "system";
-  const stored = localStorage.getItem(STORAGE_KEY);
-  if (stored === "light" || stored === "dark" || stored === "system") {
-    return stored;
-  }
-  return "system";
-}
-
-function subscribeSystem(cb: () => void) {
-  const mq = window.matchMedia("(prefers-color-scheme: dark)");
-  mq.addEventListener("change", cb);
-  return () => mq.removeEventListener("change", cb);
-}
-
-function readSystemTheme(): "light" | "dark" {
+function getSystem(): "light" | "dark" {
   if (typeof window === "undefined") return "light";
   return window.matchMedia("(prefers-color-scheme: dark)").matches
     ? "dark"
     : "light";
 }
 
-const subscribeMounted = () => () => {};
-const getMountedClient = () => true;
-const getMountedServer = () => false;
-
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const mounted = useSyncExternalStore(
-    subscribeMounted,
-    getMountedClient,
-    getMountedServer
-  );
+  const [theme, setThemeState] = useState<Theme>("system");
+  const [resolved, setResolved] = useState<"light" | "dark">("light");
+  const [mounted, setMounted] = useState(false);
 
-  const theme = useSyncExternalStore(
-    subscribeTheme,
-    readStoredTheme,
-    () => "system" as Theme
-  );
-
-  const systemTheme = useSyncExternalStore(
-    subscribeSystem,
-    readSystemTheme,
-    () => "light" as const
-  );
-
-  const resolved: "light" | "dark" = theme === "system" ? systemTheme : theme;
+  useEffect(() => {
+    const stored = localStorage.getItem("theme") as Theme | null;
+    if (stored === "light" || stored === "dark" || stored === "system") {
+      setThemeState(stored);
+    }
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     if (!mounted) return;
-    document.documentElement.classList.toggle("dark", resolved === "dark");
-    document.documentElement.style.colorScheme = resolved;
-  }, [resolved, mounted]);
+    const next = theme === "system" ? getSystem() : theme;
+    setResolved(next);
+    document.documentElement.classList.toggle("dark", next === "dark");
+    document.documentElement.style.colorScheme = next;
+    localStorage.setItem("theme", theme);
+  }, [theme, mounted]);
 
-  const setTheme = useCallback((t: Theme) => {
-    localStorage.setItem(STORAGE_KEY, t);
-    window.dispatchEvent(new Event(THEME_EVENT));
-  }, []);
+  useEffect(() => {
+    if (theme !== "system") return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const handler = () => setResolved(getSystem());
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, [theme]);
 
+  const setTheme = useCallback((t: Theme) => setThemeState(t), []);
   const toggle = useCallback(() => {
-    const current = readStoredTheme();
-    const currentResolved = current === "system" ? readSystemTheme() : current;
-    const next: Theme = currentResolved === "dark" ? "light" : "dark";
-    localStorage.setItem(STORAGE_KEY, next);
-    window.dispatchEvent(new Event(THEME_EVENT));
+    setThemeState((prev) => {
+      const current = prev === "system" ? getSystem() : prev;
+      return current === "dark" ? "light" : "dark";
+    });
   }, []);
 
+  // Prevent flash
   if (!mounted) {
     return <div className="min-h-screen bg-[var(--background)]" />;
   }

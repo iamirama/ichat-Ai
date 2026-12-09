@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, Suspense } from "react";
+import { useCallback, useEffect, useRef, useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import useSWR, { mutate as globalMutate } from "swr";
 import {
   Send,
   Paperclip,
@@ -11,6 +10,7 @@ import {
   Check,
   Loader2,
   Sparkles,
+  Menu,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -53,31 +53,54 @@ function formatTokens(n: number) {
   return String(n);
 }
 
-const fetcher = (url: string) =>
-  fetch(url).then((r) => {
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return r.json();
-  });
-
 function ChatInner() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const conversationId = searchParams.get("id");
 
-  const { data: conversation, isLoading: loading } = useSWR<Conversation>(
-  conversationId ? `/api/conversations/${conversationId}` : null,
-  fetcher
-);
-
+  const [conversation, setConversation] = useState<Conversation | null>(null);
   const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => {
+  const scrollToBottom = useCallback(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [conversation?.messages]);
+  }, []);
+
+  const loadConversation = useCallback(
+    async (id: string) => {
+      setLoading(true);
+      try {
+        const res = await fetch(`/api/conversations/${id}`);
+        if (res.ok) {
+          const data = await res.json();
+          setConversation(data);
+        } else {
+          setConversation(null);
+        }
+      } catch {
+        setConversation(null);
+      } finally {
+        setLoading(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (conversationId) {
+      loadConversation(conversationId);
+    } else {
+      setConversation(null);
+    }
+  }, [conversationId, loadConversation]);
+
+  useEffect(() => {
+    scrollToBottom();
+  }, [conversation?.messages, scrollToBottom]);
 
   const ensureConversation = async (): Promise<string | null> => {
     if (conversationId) return conversationId;
@@ -125,25 +148,25 @@ function ChatInner() {
       createdAt: new Date().toISOString(),
     };
 
-    const cacheKey = `/api/conversations/${id}`;
-    await globalMutate(
-      cacheKey,
-      (prev: Conversation | undefined) =>
-        prev
-          ? { ...prev, messages: [...prev.messages, tempUser] }
-          : {
-              id,
-              title: text.slice(0, 60),
-              modelId: null,
-              totalTokensIn: 0,
-              totalTokensOut: 0,
-              summary: null,
-              messages: [tempUser],
-            },
-      { revalidate: false }
+    setConversation((prev) =>
+      prev
+        ? {
+            ...prev,
+            messages: [...prev.messages, tempUser],
+          }
+        : {
+            id,
+            title: text.slice(0, 60),
+            modelId: null,
+            totalTokensIn: 0,
+            totalTokensOut: 0,
+            summary: null,
+            messages: [tempUser],
+          }
     );
 
     try {
+      // Save user message
       const res = await fetch(`/api/conversations/${id}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -154,9 +177,13 @@ function ChatInner() {
       });
 
       if (res.ok) {
-        await globalMutate(cacheKey);
+        // Reload to get real IDs and updated title/tokens
+        await loadConversation(id);
         window.dispatchEvent(new Event("conversations:refresh"));
       }
+
+      // NOTE: Real model streaming (Priority 2) will go here.
+      // For now we only persist the user message.
     } catch (e) {
       console.error(e);
     } finally {
@@ -193,6 +220,7 @@ function ChatInner() {
 
   return (
     <div className="flex h-full flex-col">
+      {/* Header */}
       <header className="flex items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--header)] px-3 py-2.5 backdrop-blur-md md:px-4">
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-sm font-semibold">
@@ -203,6 +231,7 @@ function ChatInner() {
           </p>
         </div>
 
+        {/* Tiny token usage */}
         <div className="flex shrink-0 items-center gap-2">
           {totalTokens > 0 && (
             <span
@@ -219,6 +248,7 @@ function ChatInner() {
         </div>
       </header>
 
+      {/* Messages */}
       <div className="flex-1 overflow-y-auto px-3 py-4 md:px-6">
         {loading && (
           <div className="flex justify-center py-12">
@@ -250,6 +280,7 @@ function ChatInner() {
                 msg.role === "user" ? "items-start" : "items-start"
               )}
             >
+              {/* Role label */}
               <span className="px-1 text-[10px] font-medium text-[var(--muted)]">
                 {msg.role === "user" ? "شما" : "دستیار"}
               </span>
@@ -264,6 +295,7 @@ function ChatInner() {
                   {msg.content}
                 </div>
 
+                {/* Tool calls cards */}
                 {msg.toolCalls && msg.toolCalls.length > 0 && (
                   <div className="mt-2 space-y-1.5 border-t border-white/10 pt-2 dark:border-white/5">
                     {msg.toolCalls.map((tc) => (
@@ -299,6 +331,7 @@ function ChatInner() {
                 )}
               </div>
 
+              {/* Actions */}
               <div className="flex items-center gap-1 px-1 opacity-70 transition group-hover:opacity-100">
                 <button
                   onClick={() => handleCopy(msg)}
@@ -318,6 +351,7 @@ function ChatInner() {
         </div>
       </div>
 
+      {/* Composer — mobile optimized */}
       <div className="border-t border-[var(--border)] bg-[var(--header)] px-3 pt-2 backdrop-blur-md safe-pb md:px-4">
         <div className="mx-auto max-w-2xl">
           <div className="card flex items-end gap-2 p-2 shadow-sm">
