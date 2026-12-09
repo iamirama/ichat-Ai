@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect } from "react";
+import useSWR from "swr";
 import {
   MessageSquare,
   Server,
@@ -43,6 +44,12 @@ const secondaryItems = [
   { href: "/settings", label: "تنظیمات", icon: Settings },
 ];
 
+const fetcher = (url: string) =>
+  fetch(url).then((r) => {
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  });
+
 type SidebarProps = {
   open: boolean;
   onClose: () => void;
@@ -61,35 +68,22 @@ export function Sidebar({
   const pathname = usePathname();
   const router = useRouter();
   const { resolved, toggle } = useTheme();
-  const [conversations, setConversations] = useState<ConversationItem[]>([]);
-  const [loading, setLoading] = useState(false);
 
-  const loadConversations = useCallback(async () => {
-    try {
-      setLoading(true);
-      const res = await fetch("/api/conversations");
-      if (res.ok) {
-        const data = await res.json();
-        setConversations(data);
-      }
-    } catch {
-      // silent
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const shouldFetch = open || pathname.startsWith("/chat");
+  const {
+    data: conversations = [],
+    isLoading: loading,
+    mutate,
+  } = useSWR<ConversationItem[]>(
+    shouldFetch ? "/api/conversations" : null,
+    fetcher
+  );
 
   useEffect(() => {
-    if (open || pathname.startsWith("/chat")) {
-      loadConversations();
-    }
-  }, [open, pathname, loadConversations]);
-
-  useEffect(() => {
-    const handler = () => loadConversations();
+    const handler = () => void mutate();
     window.addEventListener("conversations:refresh", handler);
     return () => window.removeEventListener("conversations:refresh", handler);
-  }, [loadConversations]);
+  }, [mutate]);
 
   const handleNew = async () => {
     if (onNewChat) {
@@ -120,7 +114,10 @@ export function Sidebar({
     if (!confirm("این گفتگو حذف شود؟")) return;
     try {
       await fetch(`/api/conversations/${id}`, { method: "DELETE" });
-      setConversations((prev) => prev.filter((c) => c.id !== id));
+      await mutate(
+        (prev) => (prev ?? []).filter((c) => c.id !== id),
+        { revalidate: false }
+      );
       if (activeConversationId === id) {
         router.push("/chat");
       }

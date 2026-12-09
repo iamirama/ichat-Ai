@@ -1,6 +1,6 @@
 "use client";
 
-import { Settings, Globe, Shield, Database } from "lucide-react";
+import { Globe, Shield, Database } from "lucide-react";
 
 export default function SettingsPage() {
   return (

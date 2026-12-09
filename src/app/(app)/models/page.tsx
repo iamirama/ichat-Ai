@@ -1,7 +1,16 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
-import { Search, RefreshCw, Check, Zap, Image as ImageIcon, Wrench, AlertCircle } from "lucide-react";
+import { useMemo, useState } from "react";
+import useSWR from "swr";
+import {
+  Search,
+  RefreshCw,
+  Check,
+  Zap,
+  Image as ImageIcon,
+  Wrench,
+  AlertCircle,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 
 type OpenRouterModel = {
@@ -37,37 +46,31 @@ function formatContext(len?: number) {
   return String(len);
 }
 
+type ModelsPayload = { data: OpenRouterModel[]; fetchedAt: number };
+const EMPTY_MODELS: OpenRouterModel[] = [];
+const fetcher = async (url: string): Promise<ModelsPayload> => {
+  const res = await fetch(url, { headers: { Accept: "application/json" } });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const json = await res.json();
+  return { data: json.data ?? [], fetchedAt: Date.now() };
+};
+
 export default function ModelsPage() {
-  const [models, setModels] = useState<OpenRouterModel[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [showOnlyFree, setShowOnlyFree] = useState(true);
   const [defaultModel, setDefaultModel] = useState<string | null>(null);
-  const [lastFetched, setLastFetched] = useState<Date | null>(null);
 
-  const fetchModels = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      // Public catalog — no API key required
-      const res = await fetch("https://openrouter.ai/api/v1/models", {
-        headers: { Accept: "application/json" },
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      setModels(data.data ?? []);
-      setLastFetched(new Date());
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "خطا در دریافت کاتالوگ");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const { data, error, isLoading, isValidating, mutate } =
+    useSWR<ModelsPayload>(
+      "https://openrouter.ai/api/v1/models",
+      fetcher,
+      { revalidateOnFocus: false }
+    );
 
-  useEffect(() => {
-    fetchModels();
-  }, []);
+  const models = data?.data ?? EMPTY_MODELS;
+  const lastFetched = data?.fetchedAt ? new Date(data.fetchedAt) : null;
+  const loading = isLoading;
+  const errorMessage = error instanceof Error ? error.message : null;
 
   const filtered = useMemo(() => {
     let list = models;
@@ -90,7 +93,6 @@ export default function ModelsPage() {
 
   return (
     <div className="flex h-full flex-col">
-      {/* Header */}
       <header className="border-b border-black/[0.04] bg-white/80 px-6 py-5 backdrop-blur-md">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -108,17 +110,18 @@ export default function ModelsPage() {
               </span>
             )}
             <button
-              onClick={fetchModels}
-              disabled={loading}
+              onClick={() => void mutate()}
+              disabled={isValidating}
               className="flex items-center gap-2 rounded-xl bg-zinc-900 px-3.5 py-2 text-sm font-medium text-white transition hover:bg-zinc-800 disabled:opacity-50"
             >
-              <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
+              <RefreshCw
+                className={cn("h-4 w-4", isValidating && "animate-spin")}
+              />
               بروزرسانی
             </button>
           </div>
         </div>
 
-        {/* Filters */}
         <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="relative flex-1">
             <Search className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
@@ -158,14 +161,13 @@ export default function ModelsPage() {
         </div>
       </header>
 
-      {/* Content */}
       <div className="flex-1 overflow-y-auto p-4 md:p-6">
-        {error && (
+        {errorMessage && (
           <div className="card mb-4 flex items-start gap-3 border border-red-100 bg-red-50/50 p-4 text-sm text-red-700">
             <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
             <div>
               <p className="font-medium">خطا در دریافت کاتالوگ</p>
-              <p className="mt-1 text-red-600/80">{error}</p>
+              <p className="mt-1 text-red-600/80">{errorMessage}</p>
             </div>
           </div>
         )}
@@ -195,7 +197,6 @@ export default function ModelsPage() {
                     isDefault && "ring-2 ring-emerald-400"
                   )}
                 >
-                  {/* Free badge */}
                   {free && (
                     <span className="pill-green absolute left-4 top-4 text-[11px]">
                       رایگان
@@ -217,7 +218,6 @@ export default function ModelsPage() {
                     </p>
                   )}
 
-                  {/* Meta */}
                   <div className="mt-auto flex flex-wrap gap-1.5">
                     <span className="pill text-[11px]">
                       <Zap className="h-3 w-3" />
@@ -242,7 +242,6 @@ export default function ModelsPage() {
                     )}
                   </div>
 
-                  {/* Actions */}
                   <div className="mt-4 flex gap-2 border-t border-zinc-100 pt-3">
                     <button
                       onClick={() => setDefaultModel(model.id)}
@@ -264,7 +263,6 @@ export default function ModelsPage() {
                     </button>
                   </div>
 
-                  {/* Important note for free models */}
                   {free && (
                     <p className="mt-2 text-[10px] leading-snug text-zinc-400">
                       مدل رایگان در کاتالوگ شناسایی شد. برای inference ممکن است
@@ -286,3 +284,4 @@ export default function ModelsPage() {
     </div>
   );
 }
+
