@@ -1,0 +1,111 @@
+// Prisma schema for MCP AI Workspace
+// Local: SQLite (zero config)
+// Production on Vercel: switch DATABASE_URL to Neon / Vercel Postgres / Supabase
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────
+// Conversation (each chat session)
+// ─────────────────────────────────────────────
+model Conversation {
+  id            String   @id @default(cuid())
+  title         String?
+  modelId       String?
+  systemPrompt  String?
+  totalTokensIn Int      @default(0)
+  totalTokensOut Int     @default(0)
+  // Context compaction
+  summary       String?  // compressed summary of old messages
+  compactedAt   DateTime?
+  lastMessageAt DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  messages    Message[]
+  toolCalls   ToolCall[]
+  attachments Attachment[]
+
+  @@index([lastMessageAt])
+  @@index([updatedAt])
+}
+
+// ─────────────────────────────────────────────
+// Messages (user / assistant / system)
+// Tool results are stored separately to keep context lean
+// ─────────────────────────────────────────────
+model Message {
+  id             String   @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  role           String   // "user" | "assistant" | "system"
+  content        String
+  modelId        String?
+  tokensIn       Int?
+  tokensOut      Int?
+  // For streaming / stop
+  status         String   @default("complete") // "streaming" | "complete" | "stopped" | "error"
+  error          String?
+
+  createdAt      DateTime @default(now())
+
+  toolCalls      ToolCall[]
+  attachments    Attachment[]
+
+  @@index([conversationId, createdAt])
+}
+
+// ─────────────────────────────────────────────
+// Tool Calls & Results (MCP)
+// Kept separate from message content so context window stays manageable
+// ─────────────────────────────────────────────
+model ToolCall {
+  id             String   @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  messageId      String?
+  message        Message? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  serverName     String   // MCP server name/id
+  toolName       String
+  arguments      String   // JSON string
+  result         String?  // JSON string (can be large)
+  status         String   @default("pending") // "pending" | "running" | "success" | "error"
+  error          String?
+  durationMs     Int?
+
+  createdAt      DateTime @default(now())
+  finishedAt     DateTime?
+
+  @@index([conversationId])
+  @@index([messageId])
+}
+
+// ─────────────────────────────────────────────
+// File Attachments
+// ─────────────────────────────────────────────
+model Attachment {
+  id             String   @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  messageId      String?
+  message        Message? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  filename       String
+  mimeType       String
+  size           Int
+  storagePath    String   // local path or Supabase Storage key
+  extractedText  String?  // for context injection when supported
+
+  createdAt      DateTime @default(now())
+
+  @@index([conversationId])
+  @@index([messageId])
+}
