@@ -3,6 +3,12 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+export type McpToolInfo = {
+  name: string;
+  description?: string;
+  inputSchema?: unknown;
+};
+
 export type McpServer = {
   id: string;
   name: string;
@@ -13,6 +19,13 @@ export type McpServer = {
   headers?: string; // JSON string
   enabled: boolean;
   createdAt: string;
+  // runtime (persisted lightly)
+  connected?: boolean;
+  lastError?: string;
+  transportUsed?: "http" | "sse";
+  tools?: McpToolInfo[];
+  resources?: Array<{ uri: string; name?: string; description?: string }>;
+  prompts?: Array<{ name: string; description?: string }>;
 };
 
 export type WorkspaceFile = {
@@ -53,6 +66,17 @@ type AppState = {
   updateMcpServer: (id: string, data: Partial<McpServer>) => void;
   removeMcpServer: (id: string) => void;
   toggleMcpServer: (id: string) => void;
+  setServerDiscovery: (
+    id: string,
+    data: {
+      connected: boolean;
+      lastError?: string;
+      transportUsed?: "http" | "sse";
+      tools?: McpToolInfo[];
+      resources?: McpServer["resources"];
+      prompts?: McpServer["prompts"];
+    }
+  ) => void;
 
   // Files
   files: WorkspaceFile[];
@@ -107,6 +131,22 @@ export const useAppStore = create<AppState>()(
         set((s) => ({
           mcpServers: s.mcpServers.map((m) =>
             m.id === id ? { ...m, enabled: !m.enabled } : m
+          ),
+        })),
+      setServerDiscovery: (id, data) =>
+        set((s) => ({
+          mcpServers: s.mcpServers.map((m) =>
+            m.id === id
+              ? {
+                  ...m,
+                  connected: data.connected,
+                  lastError: data.lastError,
+                  transportUsed: data.transportUsed,
+                  tools: data.tools,
+                  resources: data.resources,
+                  prompts: data.prompts,
+                }
+              : m
           ),
         })),
 
