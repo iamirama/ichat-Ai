@@ -19,6 +19,7 @@ import {
   PanelLeft,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useAppStore } from "@/lib/store";
 import { useTheme } from "@/components/providers/ThemeProvider";
 
 type ConversationItem = {
@@ -61,6 +62,15 @@ export function Sidebar({
   const pathname = usePathname();
   const router = useRouter();
   const { resolved, toggle } = useTheme();
+  const {
+    conversations: localConversations,
+    createConversation,
+    deleteConversation,
+    activeConversationId: storeActiveId,
+    setActiveConversationId,
+    selectedModelId,
+    selectedModelName,
+  } = useAppStore();
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -97,35 +107,47 @@ export function Sidebar({
       onClose();
       return;
     }
+    // Always create locally first (works offline / free plan)
+    const id = createConversation(selectedModelId, selectedModelName);
+    // Best-effort sync to API/Prisma
     try {
       const res = await fetch("/api/conversations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify({
+          title: "گفتگوی جدید",
+          modelId: selectedModelId,
+        }),
       });
       if (res.ok) {
         const conv = await res.json();
-        window.dispatchEvent(new Event("conversations:refresh"));
+        // Prefer server id if available
+        setActiveConversationId(conv.id);
         router.push(`/chat?id=${conv.id}`);
+        window.dispatchEvent(new Event("conversations:refresh"));
         onClose();
+        return;
       }
     } catch {
-      // silent
+      // fall through to local
     }
+    router.push(`/chat?id=${id}`);
+    onClose();
   };
 
   const handleDelete = async (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
     e.preventDefault();
     if (!confirm("این گفتگو حذف شود؟")) return;
+    deleteConversation(id);
+    setConversations((prev) => prev.filter((c) => c.id !== id));
     try {
       await fetch(`/api/conversations/${id}`, { method: "DELETE" });
-      setConversations((prev) => prev.filter((c) => c.id !== id));
-      if (activeConversationId === id) {
-        router.push("/chat");
-      }
     } catch {
       // silent
+    }
+    if (activeConversationId === id || storeActiveId === id) {
+      router.push("/chat");
     }
   };
 
@@ -199,15 +221,30 @@ export function Sidebar({
           <p className="mb-1.5 px-2 text-[11px] font-medium text-[var(--muted)]">
             تاریخچه
           </p>
-          {loading && conversations.length === 0 && (
+          {(() => {
+            const list =
+              conversations.length > 0
+                ? conversations
+                : localConversations.map((c) => ({
+                    id: c.id,
+                    title: c.title,
+                    modelId: c.modelId,
+                    totalTokensIn: c.totalTokensIn,
+                    totalTokensOut: c.totalTokensOut,
+                    lastMessageAt: c.lastMessageAt,
+                    _count: { messages: c.messages.length },
+                  }));
+            return (
+              <>
+          {loading && list.length === 0 && (
             <p className="px-2 text-xs text-[var(--muted)]">در حال بارگذاری…</p>
           )}
-          {!loading && conversations.length === 0 && (
+          {!loading && list.length === 0 && (
             <p className="px-2 text-xs text-[var(--muted)]">هنوز گفتگویی نیست</p>
           )}
           <div className="space-y-0.5">
-            {conversations.map((c) => {
-              const active = activeConversationId === c.id;
+            {list.map((c) => {
+              const active = activeConversationId === c.id || storeActiveId === c.id;
               return (
                 <div
                   key={c.id}
@@ -245,6 +282,9 @@ export function Sidebar({
               );
             })}
           </div>
+              </>
+            );
+          })()}
         </div>
 
         <nav className="border-t border-[var(--border)] p-2">

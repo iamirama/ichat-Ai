@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo } from "react";
 import { Search, RefreshCw, Check, Zap, Image as ImageIcon, Wrench, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useAppStore } from "@/lib/store";
 
 type OpenRouterModel = {
   id: string;
@@ -43,7 +44,7 @@ export default function ModelsPage() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [showOnlyFree, setShowOnlyFree] = useState(true);
-  const [defaultModel, setDefaultModel] = useState<string | null>(null);
+  const { selectedModelId, setSelectedModel } = useAppStore();
   const [lastFetched, setLastFetched] = useState<Date | null>(null);
 
   const fetchModels = async () => {
@@ -185,7 +186,7 @@ export default function ModelsPage() {
                 model.supported_parameters?.includes("tool_choice");
               const modalities = model.architecture?.input_modalities ?? [];
               const hasImage = modalities.includes("image");
-              const isDefault = defaultModel === model.id;
+              const isDefault = selectedModelId === model.id;
 
               return (
                 <div
@@ -245,7 +246,7 @@ export default function ModelsPage() {
                   {/* Actions */}
                   <div className="mt-4 flex gap-2 border-t border-zinc-100 pt-3">
                     <button
-                      onClick={() => setDefaultModel(model.id)}
+                      onClick={() => setSelectedModel(model.id, model.name)}
                       className={cn(
                         "flex flex-1 items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition",
                         isDefault
