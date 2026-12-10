@@ -125,7 +125,7 @@ function ChatInner() {
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       handleSend();
     }
@@ -258,7 +258,7 @@ function ChatInner() {
               value={input}
               onChange={onInput}
               onKeyDown={handleKeyDown}
-              placeholder="پیام… (Enter ارسال)"
+              placeholder="پیام… (Ctrl+Enter ارسال)"
               rows={1}
               className="bidi-auto max-h-40 min-h-[40px] flex-1 resize-none bg-transparent py-2.5 text-sm text-[var(--foreground)] placeholder:text-[var(--muted)] focus:outline-none"
               dir="auto"
